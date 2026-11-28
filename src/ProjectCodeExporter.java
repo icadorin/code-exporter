@@ -4,6 +4,7 @@ import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.io.BufferedWriter;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
@@ -20,31 +21,27 @@ public class ProjectCodeExporter {
     private static final Preferences prefs =
         Preferences.userNodeForPackage(ProjectCodeExporter.class);
 
-    // Store checkboxes in a map for easy access
     private static Map<String, JCheckBox> extensionCheckboxes = new HashMap<>();
 
-    // Available extensions with default selection
     private static final String[] AVAILABLE_EXTENSIONS = {
         ".java", ".ts", ".tsx", ".js", ".jsx",
         ".css", ".scss", ".sass", ".json", ".html",
         ".md", ".yml", ".yaml", ".xml", ".sql",
         ".prisma", ".env", ".properties",
-        // Tibia / TFS (The Forgotten Server) related extensions
+        // Tibia / TFS
         ".cpp", ".h", ".hpp", ".c", ".lua",
         ".otbm", ".otb", ".dat", ".spr",
         ".cmake", ".toml", ".proto", ".txt",
-        // MyACC / Website OT extensions
+        // MyACC / PHP Website
         ".php", ".tpl", ".htaccess", ".ini", ".conf",
         ".twig", ".phtml", ".less", ".sass", ".map"
     };
 
-    // Default selected extensions (Added .md)
     private static final String[] DEFAULT_EXTENSIONS = {
         ".java", ".ts", ".tsx", ".js", ".jsx",
         ".css", ".json", ".html", ".yml", ".yaml", ".md"
     };
 
-    // Extensions that are binary assets — never dump their raw bytes as "text"
     private static final Set<String> BINARY_EXTENSIONS = Set.of(
         ".otbm", ".otb", ".dat", ".spr", ".map"
     );
@@ -54,9 +51,9 @@ public class ProjectCodeExporter {
     }
 
     private static void createUI() {
-        JFrame frame = new JFrame("Project Code Exporter - Professional Edition");
+        JFrame frame = new JFrame("AI Repository Bridge - Dual Path Workspace Sync");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(950, 820);
+        frame.setSize(950, 850);
         frame.setLocationRelativeTo(null);
 
         JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
@@ -67,27 +64,31 @@ public class ProjectCodeExporter {
         gbc.insets = new Insets(5, 5, 5, 5);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // Input fields
-        JTextField srcField = new JTextField(prefs.get("srcPath", ""));
-        JTextField testField = new JTextField(prefs.get("testPath", ""));
-        JTextField outputField = new JTextField(prefs.get("outputPath", ""));
+        JTextField scanField = new JTextField(prefs.get("scanPath", ""));
+        JButton scanBrowse = new JButton("Browse Scan");
 
-        JButton srcBrowse = new JButton("Browse");
-        JButton testBrowse = new JButton("Browse");
-        JButton outputBrowse = new JButton("Browse");
-        JButton exportButton = new JButton("Export");
-        exportButton.setFont(exportButton.getFont().deriveFont(Font.BOLD, 14f));
+        JTextField workspaceField = new JTextField(prefs.get("workspaceRoot", ""));
+        JButton workspaceBrowse = new JButton("Browse Workspace");
+
+        JButton exportButton = new JButton("1. Export (ai_prompt.txt)");
+        exportButton.setFont(exportButton.getFont().deriveFont(Font.BOLD, 13f));
+        exportButton.setBackground(new Color(70, 130, 180));
+        exportButton.setForeground(Color.WHITE);
+
+        JButton applyAiButton = new JButton("2. Apply (ai_response.txt)");
+        applyAiButton.setFont(applyAiButton.getFont().deriveFont(Font.BOLD, 13f));
+        applyAiButton.setBackground(new Color(46, 139, 87));
+        applyAiButton.setForeground(Color.WHITE);
+
         JButton selectAllButton = new JButton("Select All");
         JButton clearAllButton = new JButton("Clear All");
 
         JCheckBox structureOnlyCheck = new JCheckBox("Export structure only (no file content)");
-        structureOnlyCheck.setToolTipText("Only export file paths without content");
 
         JProgressBar progressBar = new JProgressBar();
-        JLabel statusLabel = new JLabel("Ready.");
+        JLabel statusLabel = new JLabel("Ready. Configure workspace and scan paths, then click Export.");
         JLabel fileCountLabel = new JLabel("");
 
-        // Presets panel
         JPanel presetsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton javaPreset = new JButton("Java");
         JButton reactPreset = new JButton("React");
@@ -98,7 +99,6 @@ public class ProjectCodeExporter {
         JButton myaccPreset = new JButton("MyACC");
         myaccPreset.setBackground(new Color(70, 130, 180));
         myaccPreset.setForeground(Color.WHITE);
-        myaccPreset.setFont(myaccPreset.getFont().deriveFont(Font.BOLD));
 
         presetsPanel.add(new JLabel("Presets:"));
         presetsPanel.add(javaPreset);
@@ -109,14 +109,11 @@ public class ProjectCodeExporter {
         presetsPanel.add(tfsPreset);
         presetsPanel.add(myaccPreset);
 
-        // Extensions panel with scroll
         JPanel extensionsPanel = new JPanel(new GridLayout(0, 5, 10, 5));
         extensionsPanel.setBorder(BorderFactory.createTitledBorder("File Extensions to Export"));
 
-        // Create checkboxes for all extensions
         for (String ext : AVAILABLE_EXTENSIONS) {
             JCheckBox checkBox = new JCheckBox(ext);
-            // Set default selection
             boolean isDefault = false;
             for (String defaultExt : DEFAULT_EXTENSIONS) {
                 if (defaultExt.equals(ext)) {
@@ -125,112 +122,99 @@ public class ProjectCodeExporter {
                 }
             }
             checkBox.setSelected(isDefault);
-            if (BINARY_EXTENSIONS.contains(ext)) {
-                checkBox.setToolTipText("Arquivo binário — o conteúdo não será despejado como texto, apenas o caminho e o tamanho.");
-            }
             extensionCheckboxes.put(ext, checkBox);
             extensionsPanel.add(checkBox);
         }
 
         JScrollPane extensionsScroll = new JScrollPane(extensionsPanel);
-        extensionsScroll.setPreferredSize(new Dimension(800, 220));
-        extensionsScroll.setMinimumSize(new Dimension(800, 220));
+        extensionsScroll.setPreferredSize(new Dimension(800, 180));
         extensionsScroll.getVerticalScrollBar().setUnitIncrement(16);
 
-        // Custom extensions field
         JTextField customExtensionsField = new JTextField(prefs.get("customExtensions", ""));
-        customExtensionsField.setToolTipText("Add custom extensions separated by commas (e.g., .myext,.custom)");
-
         JButton addCustomButton = new JButton("Add Custom");
 
-        // SRC
-        gbc.gridx = 0; gbc.gridy = 0;
-        panel.add(new JLabel("Source Folder:"), gbc);
+        int row = 0;
+        gbc.gridx = 0; gbc.gridy = row++;
+        panel.add(new JLabel("Scan Directory (Specific folder or full project to read from):"), gbc);
 
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 1;
-        panel.add(srcField, gbc);
+        gbc.gridx = 0; gbc.gridy = row; gbc.weightx = 1;
+        panel.add(scanField, gbc);
+        gbc.gridx = 1; gbc.gridy = row++; gbc.weightx = 0;
+        panel.add(scanBrowse, gbc);
 
-        gbc.gridx = 1; gbc.gridy = 1; gbc.weightx = 0;
-        panel.add(srcBrowse, gbc);
+        gbc.gridx = 0; gbc.gridy = row++;
+        panel.add(new JLabel("Workspace Root (Where ai_prompt.txt/ai_response.txt live & base for relative paths):"), gbc);
 
-        // TEST
-        gbc.gridx = 0; gbc.gridy = 2;
-        panel.add(new JLabel("Test Folder:"), gbc);
+        gbc.gridx = 0; gbc.gridy = row; gbc.weightx = 1;
+        panel.add(workspaceField, gbc);
+        gbc.gridx = 1; gbc.gridy = row++; gbc.weightx = 0;
+        panel.add(workspaceBrowse, gbc);
 
-        gbc.gridx = 0; gbc.gridy = 3; gbc.weightx = 1;
-        panel.add(testField, gbc);
-
-        gbc.gridx = 1; gbc.gridy = 3;
-        panel.add(testBrowse, gbc);
-
-        // OUTPUT
-        gbc.gridx = 0; gbc.gridy = 4;
-        panel.add(new JLabel("Output File (.txt):"), gbc);
-
-        gbc.gridx = 0; gbc.gridy = 5; gbc.weightx = 1;
-        panel.add(outputField, gbc);
-
-        gbc.gridx = 1; gbc.gridy = 5;
-        panel.add(outputBrowse, gbc);
-
-        // SELECT ALL / CLEAR ALL
-        gbc.gridx = 0; gbc.gridy = 6; gbc.gridwidth = 2;
+        gbc.gridx = 0; gbc.gridy = row++; gbc.gridwidth = 2;
         JPanel selectionButtonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
         selectionButtonPanel.add(selectAllButton);
         selectionButtonPanel.add(clearAllButton);
         panel.add(selectionButtonPanel, gbc);
 
-        gbc.gridy = 7;
+        gbc.gridy = row++;
         panel.add(structureOnlyCheck, gbc);
 
-        gbc.gridy = 8;
+        gbc.gridy = row++;
         panel.add(presetsPanel, gbc);
 
-        gbc.gridy = 9;
+        gbc.gridy = row++;
         panel.add(new JLabel("Custom Extensions:"), gbc);
 
-        gbc.gridy = 10;
+        gbc.gridy = row++;
         JPanel customPanel = new JPanel(new BorderLayout(5, 0));
         customPanel.add(customExtensionsField, BorderLayout.CENTER);
         customPanel.add(addCustomButton, BorderLayout.EAST);
         panel.add(customPanel, gbc);
 
-        gbc.gridy = 11;
+        gbc.gridy = row++;
         gbc.fill = GridBagConstraints.BOTH;
         gbc.weighty = 1.0;
         panel.add(extensionsScroll, gbc);
 
-        // Reset fill/weighty so the rows below don't stretch too
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weighty = 0;
 
-        // PROGRESS
-        gbc.gridy = 12;
+        gbc.gridy = row++;
         panel.add(progressBar, gbc);
 
-        gbc.gridy = 13;
+        gbc.gridy = row++;
         panel.add(statusLabel, gbc);
 
-        gbc.gridy = 14;
+        gbc.gridy = row++;
         panel.add(fileCountLabel, gbc);
 
-        // EXPORT BUTTON — agora no final
-        gbc.gridy = 15;
+        gbc.gridy = row++;
         gbc.insets = new Insets(15, 5, 5, 5);
-        JPanel exportButtonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        exportButtonPanel.add(exportButton);
-        panel.add(exportButtonPanel, gbc);
+        JPanel actionButtonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 0));
+        actionButtonPanel.add(exportButton);
+        actionButtonPanel.add(applyAiButton);
+        panel.add(actionButtonPanel, gbc);
 
         mainPanel.add(panel, BorderLayout.CENTER);
         frame.add(mainPanel);
         frame.setVisible(true);
 
-        // Browse buttons
-        srcBrowse.addActionListener(e -> chooseDirectory(frame, srcField));
-        testBrowse.addActionListener(e -> chooseDirectory(frame, testField));
-        outputBrowse.addActionListener(e -> chooseOutputFile(frame, outputField));
+        scanBrowse.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                scanField.setText(chooser.getSelectedFile().getAbsolutePath());
+            }
+        });
 
-        // Preset actions
+        workspaceBrowse.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                workspaceField.setText(chooser.getSelectedFile().getAbsolutePath());
+            }
+        });
+
         javaPreset.addActionListener(e -> setPreset("java"));
         reactPreset.addActionListener(e -> setPreset("react"));
         nodePreset.addActionListener(e -> setPreset("node"));
@@ -239,61 +223,25 @@ public class ProjectCodeExporter {
         tfsPreset.addActionListener(e -> setPreset("tfs"));
         myaccPreset.addActionListener(e -> setPreset("myacc"));
 
-        // Select/Clear all
-        selectAllButton.addActionListener(e -> {
-            for (JCheckBox checkBox : extensionCheckboxes.values()) {
-                checkBox.setSelected(true);
-            }
-        });
-
-        clearAllButton.addActionListener(e -> {
-            for (JCheckBox checkBox : extensionCheckboxes.values()) {
-                checkBox.setSelected(false);
-            }
-        });
-
-        // Add custom extension
-        addCustomButton.addActionListener(e -> {
-            String customExts = customExtensionsField.getText().trim();
-            if (!customExts.isEmpty()) {
-                String[] exts = customExts.split(",");
-                for (String ext : exts) {
-                    ext = ext.trim();
-                    if (!ext.startsWith(".")) {
-                        ext = "." + ext;
-                    }
-                    if (!extensionCheckboxes.containsKey(ext)) {
-                        JCheckBox newCheckBox = new JCheckBox(ext, true);
-                        extensionCheckboxes.put(ext, newCheckBox);
-                        extensionsPanel.add(newCheckBox);
-                        extensionsPanel.revalidate();
-                        extensionsPanel.repaint();
-                    } else {
-                        extensionCheckboxes.get(ext).setSelected(true);
-                    }
-                }
-                customExtensionsField.setText("");
-                prefs.put("customExtensions", customExts);
-            }
-        });
+        selectAllButton.addActionListener(e -> extensionCheckboxes.values().forEach(cb -> cb.setSelected(true)));
+        clearAllButton.addActionListener(e -> extensionCheckboxes.values().forEach(cb -> cb.setSelected(false)));
 
         exportButton.addActionListener(e -> {
-            boolean structureOnly = structureOnlyCheck.isSelected();
-            String srcPath = srcField.getText().trim();
-            String testPath = testField.getText().trim();
-            String outputPath = outputField.getText().trim();
+            String workspacePathStr = workspaceField.getText().trim();
+            String scanPathStr = scanField.getText().trim();
 
-            if (srcPath.isEmpty() && testPath.isEmpty()) {
-                statusLabel.setText("Fill at least source or test folder.");
+            if (workspacePathStr.isEmpty()) {
+                statusLabel.setText("Please specify the Workspace Root folder!");
                 return;
             }
 
-            if (outputPath.isEmpty()) {
-                statusLabel.setText("Select an output file.");
-                return;
-            }
+            // Variável efetivamente final para uso seguro dentro da Thread/Lambda
+            final String effectiveScanPathStr = scanPathStr.isEmpty() ? workspacePathStr : scanPathStr;
 
-            // Get selected extensions
+            Path workspacePath = Paths.get(workspacePathStr);
+            Path scanPath = Paths.get(effectiveScanPathStr);
+            Path outputFile = workspacePath.resolve("ai_prompt.txt");
+
             List<String> selectedExtensions = new ArrayList<>();
             for (Map.Entry<String, JCheckBox> entry : extensionCheckboxes.entrySet()) {
                 if (entry.getValue().isSelected()) {
@@ -302,19 +250,16 @@ public class ProjectCodeExporter {
             }
 
             if (selectedExtensions.isEmpty()) {
-                statusLabel.setText("Select at least one file extension to export.");
+                statusLabel.setText("Select at least one file extension.");
                 return;
             }
 
             new Thread(() -> {
                 try {
-                    List<Path> files = collectFiles(srcPath, testPath, selectedExtensions);
+                    List<Path> files = collectFiles(scanPath, selectedExtensions);
 
                     if (files.isEmpty()) {
-                        SwingUtilities.invokeLater(() -> {
-                            statusLabel.setText("No files found with selected extensions!");
-                            fileCountLabel.setText("");
-                        });
+                        SwingUtilities.invokeLater(() -> statusLabel.setText("No files found in the scan directory with selected extensions."));
                         return;
                     }
 
@@ -322,208 +267,170 @@ public class ProjectCodeExporter {
                     progressBar.setValue(0);
 
                     long totalSize = 0;
-                    int skippedBinary = 0;
-                    int readErrors = 0;
-
-                    try (BufferedWriter writer = Files.newBufferedWriter(Paths.get(outputPath))) {
+                    try (BufferedWriter writer = Files.newBufferedWriter(outputFile)) {
                         int count = 0;
 
                         for (Path file : files) {
-                            String fileNameLower = file.toString().toLowerCase();
-                            boolean isKnownBinary = BINARY_EXTENSIONS.stream().anyMatch(fileNameLower::endsWith);
+                            Path relativePath = workspacePath.relativize(file);
+                            boolean isBinary = BINARY_EXTENSIONS.stream().anyMatch(file.toString().toLowerCase()::endsWith);
 
-                            if (structureOnly) {
-                                writer.write(file.toString());
-                                writer.write("\n");
-                            } else if (isKnownBinary) {
-                                // Don't dump raw binary bytes as text — just record path + size
-                                long size = Files.size(file);
+                            if (structureOnlyCheck.isSelected()) {
+                                writer.write(relativePath.toString() + "\n");
+                            } else if (isBinary) {
                                 writer.write("============================================\n");
-                                writer.write("FILE (binary asset, content omitted): " + file.toAbsolutePath() + "\n");
-                                writer.write("Size: " + size + " bytes\n");
+                                writer.write("FILE: " + relativePath + " (binary asset)\n");
                                 writer.write("============================================\n\n");
-                                totalSize += size;
-                                skippedBinary++;
                             } else {
                                 writer.write("============================================\n");
-                                writer.write("FILE: " + file.toAbsolutePath() + "\n");
+                                writer.write("FILE: " + relativePath + "\n");
                                 writer.write("============================================\n\n");
 
-                                try {
-                                    String content = Files.readString(file);
-                                    writer.write(content);
-                                    writer.write("\n\n\n");
-                                    totalSize += content.length();
-                                } catch (IOException readEx) {
-                                    // File couldn't be read as text (e.g. unexpected binary content)
-                                    writer.write("[Could not read file as text: " + readEx.getMessage() + "]\n\n\n");
-                                    readErrors++;
-                                }
+                                String content = Files.readString(file);
+                                writer.write(content);
+                                writer.write("\n\n\n");
+                                totalSize += content.length();
                             }
 
                             count++;
-
                             final int currentCount = count;
-                            final long currentTotalSize = totalSize;
-
                             SwingUtilities.invokeLater(() -> {
                                 progressBar.setValue(currentCount);
-
-                                fileCountLabel.setText(
-                                    String.format(
-                                        "Processing: %d/%d files (%.1f MB)",
-                                        currentCount,
-                                        files.size(),
-                                        currentTotalSize / (1024.0 * 1024.0)
-                                    )
-                                );
+                                fileCountLabel.setText(String.format("Exporting: %d/%d files", currentCount, files.size()));
                             });
                         }
-
-                        // Save preferences
-                        prefs.put("srcPath", srcPath);
-                        prefs.put("testPath", testPath);
-                        prefs.put("outputPath", outputPath);
-
-                        final int finalCount = count;
-                        final long finalTotalSize = totalSize;
-                        final int finalSkippedBinary = skippedBinary;
-                        final int finalReadErrors = readErrors;
-                        SwingUtilities.invokeLater(() -> {
-                            StringBuilder msg = new StringBuilder(
-                                String.format("✓ Exported %d files successfully! Size: %.2f MB",
-                                    finalCount, finalTotalSize / (1024.0 * 1024.0)));
-                            if (finalSkippedBinary > 0) {
-                                msg.append(String.format(" (%d binary assets listed only)", finalSkippedBinary));
-                            }
-                            if (finalReadErrors > 0) {
-                                msg.append(String.format(" — %d files had read errors", finalReadErrors));
-                            }
-                            statusLabel.setText(msg.toString());
-                            fileCountLabel.setText("");
-                        });
                     }
 
-                } catch (IOException ex) {
+                    prefs.put("scanPath", scanPathStr);
+                    prefs.put("workspaceRoot", workspacePathStr);
+
                     SwingUtilities.invokeLater(() -> {
-                        statusLabel.setText("Error during export: " + ex.getMessage());
+                        statusLabel.setText("✓ Successfully generated: " + outputFile.toAbsolutePath());
                         fileCountLabel.setText("");
+                        JOptionPane.showMessageDialog(frame, 
+                            "File 'ai_prompt.txt' generated at workspace root!\nPaste its content here in the chat.", 
+                            "Export Completed", JOptionPane.INFORMATION_MESSAGE);
                     });
+
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> statusLabel.setText("Error: " + ex.getMessage()));
                     ex.printStackTrace();
                 }
             }).start();
         });
+
+        applyAiButton.addActionListener(e -> {
+            String workspacePathStr = workspaceField.getText().trim();
+            if (workspacePathStr.isEmpty()) {
+                statusLabel.setText("Please specify the Workspace Root folder!");
+                return;
+            }
+
+            Path workspacePath = Paths.get(workspacePathStr);
+            Path responseFile = workspacePath.resolve("ai_response.txt");
+
+            if (!Files.exists(responseFile)) {
+                JOptionPane.showMessageDialog(frame,
+                    "The file 'ai_response.txt' was not found in the workspace root!\nSave the AI response with this exact name at the workspace root.",
+                    "File Not Found", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+
+            try {
+                List<String> lines = Files.readAllLines(responseFile);
+                String currentFilePath = null;
+                StringBuilder currentContent = new StringBuilder();
+                int updatedFilesCount = 0;
+
+                for (String line : lines) {
+                    if (line.startsWith("FILE: ")) {
+                        if (currentFilePath != null) {
+                            salvarArquivoNoWorkspace(workspacePath, currentFilePath, currentContent.toString());
+                            updatedFilesCount++;
+                            currentContent.setLength(0);
+                        }
+                        currentFilePath = line.substring(6).trim();
+                    } else if (line.startsWith("============================================")) {
+                        continue;
+                    } else {
+                        if (currentFilePath != null) {
+                            currentContent.append(line).append("\n");
+                        }
+                    }
+                }
+
+                if (currentFilePath != null) {
+                    salvarArquivoNoWorkspace(workspacePath, currentFilePath, currentContent.toString());
+                    updatedFilesCount++;
+                }
+
+                JOptionPane.showMessageDialog(frame,
+                    "Success! " + updatedFilesCount + " file(s) updated in the project from 'ai_response.txt'.",
+                    "Changes Applied", JOptionPane.INFORMATION_MESSAGE);
+                statusLabel.setText("✓ " + updatedFilesCount + " files applied automatically.");
+
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(frame,
+                    "Error processing response: " + ex.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+                ex.printStackTrace();
+            }
+        });
+    }
+
+    private static void salvarArquivoNoWorkspace(Path workspacePath, String relativePathStr, String content) throws IOException {
+        Path targetPath = workspacePath.resolve(relativePathStr);
+        
+        if (targetPath.getParent() != null) {
+            Files.createDirectories(targetPath.getParent());
+        }
+
+        Files.writeString(targetPath, content.trim() + "\n");
+        System.out.println("Updated at workspace: " + relativePathStr);
+    }
+
+    private static List<Path> collectFiles(Path scanPath, List<String> allowedExtensions) throws IOException {
+        List<String> ignorePatterns = List.of(
+            "node_modules", "dist", "build", ".git",
+            "coverage", ".idea", ".vscode", "target",
+            "bin", "obj", "__pycache__", ".next",
+            "out", ".gradle", "venv", "env",
+            "vendor", "cache", "templates_c",
+            "uploads", "logs", "backups", "sessions", "tmp"
+        );
+
+        try (Stream<Path> stream = Files.walk(scanPath)) {
+            return stream
+                .filter(Files::isRegularFile)
+                .filter(path -> {
+                    String p = path.toString().toLowerCase();
+                    return ignorePatterns.stream().noneMatch(ignore -> p.contains(File.separator + ignore + File.separator) || p.contains("\\" + ignore + "\\") || p.contains("/" + ignore + "/"));
+                })
+                .filter(path -> {
+                    String fileName = path.toString().toLowerCase();
+                    return allowedExtensions.stream().anyMatch(fileName::endsWith);
+                })
+                .sorted()
+                .collect(Collectors.toList());
+        }
     }
 
     private static void setPreset(String preset) {
-        // Deselect all first
-        for (JCheckBox checkBox : extensionCheckboxes.values()) {
-            checkBox.setSelected(false);
-        }
-
+        extensionCheckboxes.values().forEach(cb -> cb.setSelected(false));
         switch (preset) {
-            case "java":
-                selectExtensions(".java", ".xml", ".properties", ".yml", ".yaml", ".md");
-                break;
-            case "react":
-                selectExtensions(".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".json", ".html", ".md");
-                break;
-            case "node":
-                selectExtensions(".js", ".json", ".yml", ".yaml", ".env", ".sql", ".md");
-                break;
-            case "web":
-                selectExtensions(".html", ".css", ".js", ".json", ".xml", ".md");
-                break;
-            case "fullstack":
-                selectExtensions(".java", ".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".json",
-                    ".html", ".yml", ".yaml", ".xml", ".sql", ".properties", ".md");
-                break;
-            case "tfs":
-                // The Forgotten Server (Tibia OT) source project: C++ core + Lua scripts + XML/SQL data.
-                // Binary assets (.otbm, .otb, .dat, .spr) are intentionally left out of the default
-                // preset since they're large binary files — enable them manually if you want them listed.
-                selectExtensions(".cpp", ".h", ".hpp", ".c", ".lua", ".xml", ".sql",
-                    ".json", ".cmake", ".toml", ".md", ".txt");
-                break;
-            case "myacc":
-                // MyACC preset - Website for Open Tibia Server
-                selectExtensions(
-                    ".php", ".tpl", ".twig", ".phtml",    // PHP + Templates
-                    ".html", ".css", ".less", ".sass",      // Frontend
-                    ".js",                                   // JavaScript
-                    ".json", ".xml", ".yml",                 // Data/Config
-                    ".sql",                                  // Database
-                    ".htaccess", ".ini", ".conf",            // Server/App config
-                    ".md", ".txt"                            // Documentation
-                );
-                break;
+            case "java": selectExtensions(".java", ".xml", ".properties", ".yml", ".yaml", ".md"); break;
+            case "react": selectExtensions(".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".json", ".html", ".md"); break;
+            case "node": selectExtensions(".js", ".json", ".yml", ".yaml", ".env", ".sql", ".md"); break;
+            case "web": selectExtensions(".html", ".css", ".js", ".json", ".xml", ".md"); break;
+            case "fullstack": selectExtensions(".java", ".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".json", ".html", ".yml", ".yaml", ".xml", ".sql", ".properties", ".md"); break;
+            case "tfs": selectExtensions(".cpp", ".h", ".hpp", ".c", ".lua", ".xml", ".sql", ".json", ".cmake", ".toml", ".md", ".txt"); break;
+            case "myacc": selectExtensions(".php", ".tpl", ".twig", ".phtml", ".html", ".css", ".less", ".sass", ".js", ".json", ".xml", ".yml", ".sql", ".htaccess", ".ini", ".conf", ".md", ".txt"); break;
         }
     }
 
     private static void selectExtensions(String... extensions) {
         for (String ext : extensions) {
-            JCheckBox checkBox = extensionCheckboxes.get(ext);
-            if (checkBox != null) {
-                checkBox.setSelected(true);
-            }
+            JCheckBox cb = extensionCheckboxes.get(ext);
+            if (cb != null) cb.setSelected(true);
         }
-    }
-
-    private static void chooseDirectory(JFrame frame, JTextField field) {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
-            field.setText(chooser.getSelectedFile().getAbsolutePath());
-        }
-    }
-
-    private static void chooseOutputFile(JFrame frame, JTextField field) {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setFileFilter(new FileNameExtensionFilter("Text Files", "txt"));
-        if (chooser.showSaveDialog(frame) == JFileChooser.APPROVE_OPTION) {
-            String path = chooser.getSelectedFile().getAbsolutePath();
-            if (!path.endsWith(".txt")) {
-                path += ".txt";
-            }
-            field.setText(path);
-        }
-    }
-
-    private static List<Path> collectFiles(String srcPath, String testPath, List<String> allowedExtensions) throws IOException {
-        Stream<Path> srcStream = Stream.empty();
-        Stream<Path> testStream = Stream.empty();
-
-        if (!srcPath.isEmpty()) {
-            srcStream = Files.walk(Paths.get(srcPath));
-        }
-
-        if (!testPath.isEmpty()) {
-            testStream = Files.walk(Paths.get(testPath));
-        }
-
-        // Common directories to ignore (including MyACC/PHP specific ones)
-        List<String> ignorePatterns = List.of(
-            "node_modules", "\\dist\\", "\\build\\", "\\.git\\",
-            "\\coverage\\", "\\.idea\\", "\\.vscode\\", "\\target\\",
-            "\\bin\\", "\\obj\\", "\\__pycache__\\", "\\.next\\",
-            "\\out\\", "\\.gradle\\", "\\venv\\", "\\env\\",
-            // PHP / MyACC specific folders to ignore
-            "\\vendor\\", "\\cache\\", "\\templates_c\\",
-            "\\uploads\\", "\\logs\\", "\\backups\\",
-            "\\sessions\\", "\\tmp\\"
-        );
-
-        return Stream.concat(srcStream, testStream)
-            .filter(Files::isRegularFile)
-            .filter(path -> {
-                String p = path.toString().toLowerCase();
-                return ignorePatterns.stream().noneMatch(p::contains);
-            })
-            .filter(path -> {
-                String fileName = path.toString().toLowerCase();
-                return allowedExtensions.stream().anyMatch(fileName::endsWith);
-            })
-            .sorted()
-            .collect(Collectors.toList());
     }
 }
